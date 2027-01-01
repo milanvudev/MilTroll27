@@ -142,6 +142,10 @@ int run_binary_root(NSString* path, NSArray* args, NSString** output)
     if(spawnError != 0)
     {
         NSLog(@"posix_spawn error %d\n", spawnError);
+        if(output)
+        {
+            *output = [NSString stringWithFormat:@"posix_spawn failed: %d", spawnError];
+        }
         return spawnError;
     }
     
