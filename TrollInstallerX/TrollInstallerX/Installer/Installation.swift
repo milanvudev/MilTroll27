@@ -353,8 +353,8 @@ func doCoreTrustInstall(_ device: Device) async -> Bool {
     Logger.log("Installing TrollStore")
     var installOutput: NSString?
     let installRet = run_binary_root(bundledHelper, ["install-trollstore", tarPath], &installOutput)
-    if let output = installOutput {
-        print("trollstorehelper output: \(output)")
+    if let output = installOutput, !output.isEmpty {
+        Logger.log("trollstorehelper: \(output)", type: installRet == 0 ? .success : .error)
     }
     if installRet != 0 {
         Logger.log("Failed to install TrollStore (trollstorehelper returned \(installRet))", type: .error)
@@ -385,7 +385,11 @@ func refreshAppRegistrationsCoreTrust() {
     }
     
     Logger.log("Refreshing app registrations")
-    let ret = run_binary_root(bundledHelper, ["refresh"], nil)
+    var refreshOutput: NSString?
+    let ret = run_binary_root(bundledHelper, ["refresh"], &refreshOutput)
+    if let output = refreshOutput, !output.isEmpty {
+        Logger.log("trollstorehelper: \(output)", type: ret == 0 ? .success : .error)
+    }
     if ret == 0 {
         Logger.log("Successfully refreshed app registrations, respringing", type: .success)
         // Same as TrollHelper: refresh registrations then respring
