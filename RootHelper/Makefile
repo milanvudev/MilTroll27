@@ -5,7 +5,7 @@ ifdef TROLLSTORE_LITE
 HELPER_NAME = trollstorehelper_lite
 else
 HELPER_NAME = trollstorehelper
-TARGET_CODESIGN = ../Exploits/fastPathSign/fastPathSign
+TARGET_CODESIGN ?= ../Exploits/fastPathSign/fastPathSign
 endif
 
 include $(THEOS)/makefiles/common.mk
