@@ -1,0 +1,220 @@
+name: Build TrollStore27
+
+on:
+  workflow_dispatch:
+    inputs:
+      victim_ipa_url:
+        description: "Optional HTTPS URL to InstallerVictim.ipa"
+        required: false
+        type: string
+        default: ""
+  push:
+    branches:
+      - "**"
+    paths:
+      - "Exploits/**"
+      - "Pwnify/**"
+      - "RootHelper/**"
+      - "Shared/**"
+      - "TrollHelper/**"
+      - "TrollInstallerX/**"
+      - "TrollStore/**"
+      - "TrollStoreLite/**"
+      - "ChOma/**"
+      - "Victim/**"
+      - "Makefile"
+      - ".gitmodules"
+      - ".github/workflows/build-ipa.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: trollstore27-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.tag }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - os: macos-15-intel
+            tag: intel15
+          - os: macos-15-intel
+            tag: arm15
+          - os: macos-15-intel
+            tag: arm26
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: "1"
+      HOMEBREW_NO_ANALYTICS: "1"
+      HOMEBREW_NO_ENV_HINTS: "1"
+
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch ChOma source (submodule replacement)
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 \
+            https://github.com/opa334/ChOma/archive/964023ddac2286ef8e843f90df64d44ac6a673df.zip \
+            -o "$RUNNER_TEMP/choma.zip"
+          mkdir -p "$RUNNER_TEMP/choma"
+          unzip -q "$RUNNER_TEMP/choma.zip" -d "$RUNNER_TEMP/choma"
+          choma_dir="$(find "$RUNNER_TEMP/choma" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+          rm -rf ChOma
+          mkdir -p ChOma
+          cp -R "$choma_dir"/. ChOma/
+
+      - name: Show runner environment
+        run: |
+          uname -a
+          sw_vers
+          xcodebuild -version
+          clang --version
+
+      - name: Setup minimal dependencies (fast, no brew upgrade)
+        shell: bash
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+
+          # 1. ldid dựng sẵn cho Intel, đặt ở thư mục riêng để không đụng ~/theos
+          mkdir -p "$HOME/tools/bin"
+          if ! command -v ldid >/dev/null 2>&1; then
+            curl -fL --retry 3 \
+              https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus7/ldid_macosx_x86_64 \
+              -o "$HOME/tools/bin/ldid"
+            chmod +x "$HOME/tools/bin/ldid"
+          fi
+          echo "$HOME/tools/bin" >> "$GITHUB_PATH"
+
+          # 2. Dò openssl@3 / libarchive đã có sẵn trên runner
+          PKG_CONFIG_DIRS=""
+          for pkg in openssl@3 libarchive; do
+            if brew list --versions "$pkg" >/dev/null 2>&1; then
+              prefix="$(brew --prefix "$pkg")"
+              echo "Using preinstalled $pkg at $prefix"
+            else
+              echo "Warning: $pkg not preinstalled, installing minimal..."
+              brew install --ignore-dependencies "$pkg" || true
+              prefix="$(brew --prefix "$pkg" 2>/dev/null || true)"
+            fi
+
+            if [ -n "${prefix:-}" ] && [ -d "$prefix/lib/pkgconfig" ]; then
+              PKG_CONFIG_DIRS="${PKG_CONFIG_DIRS:+$PKG_CONFIG_DIRS:}$prefix/lib/pkgconfig"
+            fi
+          done
+
+          # 3. Kiểm tra pkg-config có sẵn không
+          if ! command -v pkg-config >/dev/null 2>&1; then
+            if brew list --versions pkgconf >/dev/null 2>&1; then
+              echo "$(brew --prefix pkgconf)/bin" >> "$GITHUB_PATH"
+            elif brew list --versions pkg-config >/dev/null 2>&1; then
+              echo "$(brew --prefix pkg-config)/bin" >> "$GITHUB_PATH"
+            fi
+          fi
+
+          if [ -n "$PKG_CONFIG_DIRS" ]; then
+            echo "PKG_CONFIG_PATH=${PKG_CONFIG_DIRS}${PKG_CONFIG_PATH:+:$PKG_CONFIG_PATH}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Cache Theos and iOS SDK
+        id: theos-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/theos
+          key: theos-${{ runner.os }}-${{ runner.arch }}-iPhoneOS16.5-v2
+          restore-keys: |
+            theos-${{ runner.os }}-${{ runner.arch }}-iPhoneOS16.5-
+
+      - name: Install Theos and iOS SDK
+        if: steps.theos-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          # Xóa thư mục ~/theos nếu đã tồn tại (tránh lỗi "already exists")
+          rm -rf "$HOME/theos"
+
+          export THEOS="$HOME/theos"
+          git clone --recursive --depth 1 \
+            https://github.com/theos/theos.git "$THEOS"
+
+          mkdir -p "$THEOS/sdks"
+          curl -fL --retry 3 \
+            https://github.com/theos/sdks/releases/latest/download/iPhoneOS16.5.sdk.tar.xz \
+            -o "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz"
+          tar -xJf "$RUNNER_TEMP/iPhoneOS16.5.sdk.tar.xz" -C "$THEOS/sdks"
+
+      - name: Configure Theos environment
+        shell: bash
+        run: |
+          echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
+
+      - name: Build Pwnify
+        shell: bash
+        run: |
+          set -euo pipefail
+          make -C Pwnify
+          echo "$GITHUB_WORKSPACE/Pwnify" >> "$GITHUB_PATH"
+
+      - name: Download optional InstallerVictim
+        shell: bash
+        env:
+          VICTIM_URL: ${{ inputs.victim_ipa_url || vars.INSTALLER_VICTIM_IPA_URL }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$VICTIM_URL" ]]; then
+            case "$VICTIM_URL" in
+              https://*) ;;
+              *) echo "Only HTTPS URLs are accepted" >&2; exit 1 ;;
+            esac
+            mkdir -p Victim
+            curl -fL --retry 3 "$VICTIM_URL" -o Victim/InstallerVictim.ipa
+            unzip -tq Victim/InstallerVictim.ipa
+          else
+            echo "No InstallerVictim.ipa supplied; optional TrollHelper installer IPAs will be skipped."
+          fi
+
+      - name: Build TrollStore27
+        shell: bash
+        run: |
+          set -euo pipefail
+          make
+
+      - name: Validate and package outputs
+        shell: bash
+        env:
+          BUILD_TAG: ${{ matrix.tag }}
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts
+          test -s _build/MilTroll27.ipa || { echo "MilTroll27.ipa was not produced" >&2; exit 1; }
+          test -s _build/TrollStore.tar || { echo "TrollStore.tar was not produced" >&2; exit 1; }
+          while IFS= read -r -d '' file; do
+            cp "$file" "artifacts/${BUILD_TAG}-$(basename "$file")"
+          done < <(find _build -type f \( -name '*.ipa' -o -name '*.tar' -o -name '*.deb' \) -print0)
+          while IFS= read -r -d '' file; do
+            cp "$file" "artifacts/${BUILD_TAG}-$(basename "$file")"
+          done < <(find . -type f -path '*/packages/*.deb' -print0)
+          shasum -a 256 artifacts/* > artifacts/SHA256SUMS.txt
+          ls -lh artifacts
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: TrollStore27-${{ matrix.tag }}-${{ github.run_number }}
+          path: artifacts/*
+          if-no-files-found: error
+          retention-days: 30
