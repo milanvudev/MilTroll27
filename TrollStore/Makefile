@@ -2,7 +2,7 @@ TARGET := iphone:clang:16.5:14.0
 INSTALL_TARGET_PROCESSES = TrollStore
 ARCHS = arm64
 
-TARGET_CODESIGN = ../Exploits/fastPathSign/fastPathSign
+TARGET_CODESIGN ?= ../Exploits/fastPathSign/fastPathSign
 
 include $(THEOS)/makefiles/common.mk
 
