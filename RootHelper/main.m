@@ -1260,6 +1260,16 @@ int installTrollStore(NSString* pathToTar)
 	}
 
 	NSString* tmpTrollStorePath = [tmpPayloadPath stringByAppendingPathComponent:@"TrollStore.app"];
+	if(![[NSFileManager defaultManager] fileExistsAtPath:tmpTrollStorePath])
+	{
+		// Some TrollStore.tar releases package the app under Payload/
+		NSString* nestedPayloadApp = [tmpPayloadPath stringByAppendingPathComponent:@"Payload/TrollStore.app"];
+		if([[NSFileManager defaultManager] fileExistsAtPath:nestedPayloadApp])
+		{
+			[[NSFileManager defaultManager] moveItemAtPath:nestedPayloadApp toPath:tmpTrollStorePath error:nil];
+			[[NSFileManager defaultManager] removeItemAtPath:[tmpPayloadPath stringByAppendingPathComponent:@"Payload"] error:nil];
+		}
+	}
 	if(![[NSFileManager defaultManager] fileExistsAtPath:tmpTrollStorePath]) return 1;
 
 	//if (@available(iOS 16, *)) {} else {
