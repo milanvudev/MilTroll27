@@ -11,7 +11,7 @@ ARCHS = arm64
 endif
 
 ifneq ($(LEGACY_CT_BUG),1)
-TARGET_CODESIGN = ../Exploits/fastPathSign/fastPathSign
+TARGET_CODESIGN ?= ../Exploits/fastPathSign/fastPathSign
 endif
 
 include $(THEOS)/makefiles/common.mk
