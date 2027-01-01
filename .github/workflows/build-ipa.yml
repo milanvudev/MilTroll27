@@ -1,4 +1,4 @@
-name: Build TrollStore27
+name: Build MilTroll27
 
 on:
   workflow_dispatch:
@@ -187,7 +187,7 @@ jobs:
             echo "No InstallerVictim.ipa supplied; optional TrollHelper installer IPAs will be skipped."
           fi
 
-      - name: Build TrollStore27
+      - name: Build MilTroll27
         shell: bash
         run: |
           set -euo pipefail
